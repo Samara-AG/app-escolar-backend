@@ -21,10 +21,9 @@ class MaestroSerializer(serializers.ModelSerializer):
     class Meta:
         model = Maestros
         fields = '__all__'
-
-#Definimos el serializer para alumnos
+        
 class AlumnoSerializer(serializers.ModelSerializer):
     user=UserSerializer(read_only=True)
     class Meta:
         model = Alumnos
-        fields = '__all__'
+        fields = "__all__"

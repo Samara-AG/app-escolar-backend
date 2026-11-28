@@ -8,6 +8,10 @@ from rest_framework.authtoken.views import ObtainAuthToken
 from rest_framework.authtoken.models import Token
 from rest_framework.response import Response
 
+def prohibido(mensaje):
+    # Respuesta 403 con el motivo del rechazo
+    return Response({"details": mensaje}, status=status.HTTP_403_FORBIDDEN)
+
 class CustomAuthToken(ObtainAuthToken):
 
     def post(self, request, *args, **kwargs):
@@ -16,29 +20,38 @@ class CustomAuthToken(ObtainAuthToken):
 
         serializer.is_valid(raise_exception=True)
         user = serializer.validated_data['user']
-        if user.is_active:
+        if not user.is_active:
+            return prohibido("El usuario está inactivo")
 
-            roles = user.groups.all()
-            role_names = []
-            for role in roles:
-                role_names.append(role.name)
+        # Un usuario sin grupo asignado no tiene rol válido
+        grupo = user.groups.first()
+        if grupo is None:
+            return prohibido("El usuario no tiene un rol asignado")
+        role_name = grupo.name
 
-            administradores = Administradores.objects.filter(user=user).first()
-            if not administradores:
-                return Response({},404)
+        #Esta función genera la clave dinámica (token) para iniciar sesión
+        token, created = Token.objects.get_or_create(user=user)
 
-            token, created = Token.objects.get_or_create(user=user)
+        if role_name == 'alumno':
+            perfil = Alumnos.objects.filter(user=user).first()
+            serializer_perfil = AlumnoSerializer
+        elif role_name == 'maestro':
+            perfil = Maestros.objects.filter(user=user).first()
+            serializer_perfil = MaestroSerializer
+        elif role_name == 'administrador':
+            data = UserSerializer(user, many=False).data
+            data['token'] = token.key
+            data["rol"] = "administrador"
+            return Response(data, 200)
+        else:
+            return prohibido("Acceso denegado: el rol no es válido")
 
-            return Response({
-                'id': user.pk,
-                'first_name': user.first_name,
-                'last_name': user.last_name,
-                'email': user.email,
-                'token': token.key,
-                'roles': role_names
-
-            })
-        return Response({}, status=status.HTTP_403_FORBIDDEN)
+        if perfil is None:
+            return prohibido("El usuario no tiene perfil registrado")
+        data = serializer_perfil(perfil).data
+        data["token"] = token.key
+        data["rol"] = role_name
+        return Response(data, 200)
 
 
 class Logout(generics.GenericAPIView):
@@ -46,15 +59,9 @@ class Logout(generics.GenericAPIView):
     permission_classes = (permissions.IsAuthenticated,)
 
     def get(self, request, *args, **kwargs):
-
-        print("logout")
         user = request.user
-        print(str(user))
         if user.is_active:
-            token = Token.objects.get(user=user)
-            token.delete()
-
+            Token.objects.filter(user=user).delete()
             return Response({'logout':True})
-
 
         return Response({'logout': False})
