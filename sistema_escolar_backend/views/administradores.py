@@ -8,7 +8,12 @@ from rest_framework import generics
 from rest_framework import status
 from rest_framework.response import Response
 from django.contrib.auth.models import Group
-from sistema_escolar_backend.views.comun import CAMPOS_USUARIO, respuesta_faltantes, mayusculas
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from sistema_escolar_backend.views.comun import (
+    CAMPOS_USUARIO, respuesta_faltantes, mayusculas, aplicar_campos, id_de_peticion,
+    respuesta_sin_id, respuesta_sin_permiso, respuesta_edad_invalida, es_administrador
+)
 
 ROL = "administrador"
 
@@ -23,11 +28,21 @@ class AdminAll(generics.CreateAPIView):
 
 class AdminView(generics.CreateAPIView):
     # Permisos por método (sobrescribe el comportamiento default)
-    # Verifica que el usuario esté autenticado para las peticiones GET, PUT y DELETE
+    # Verifica que el usuario esté autenticado para las peticiones GET, PUT, PATCH y DELETE
     def get_permissions(self):
-        if self.request.method in ['GET', 'PUT', 'DELETE']:
+        if self.request.method in ['GET', 'PUT', 'PATCH', 'DELETE']:
             return [permissions.IsAuthenticated()]
         return []  # POST no requiere autenticación
+
+    # Obtener un administrador por su id: GET /admin/?id=1
+    def get(self, request, *args, **kwargs):
+        if not es_administrador(request.user):
+            return respuesta_sin_permiso()
+        admin_id = id_de_peticion(request)
+        if admin_id is None:
+            return respuesta_sin_id()
+        admin = get_object_or_404(Administradores, id=admin_id, user__is_active=True)
+        return Response(AdminSerializer(admin).data, 200)
 
     #Registrar nuevo usuario
     @transaction.atomic
@@ -75,3 +90,52 @@ class AdminView(generics.CreateAPIView):
             return Response({"Administrador creado correctamente": admin.id }, 201)
 
         return Response(user.errors, status=status.HTTP_400_BAD_REQUEST)
+
+    # Actualizar los datos de un administrador: PUT /admin/ (el id viaja en el cuerpo)
+    @transaction.atomic
+    def put(self, request, *args, **kwargs):
+        if not es_administrador(request.user):
+            return respuesta_sin_permiso()
+        admin_id = id_de_peticion(request)
+        if admin_id is None:
+            return respuesta_sin_id()
+        error = respuesta_faltantes(request.data, ["first_name", "last_name"])
+        if error:
+            return error
+        error = respuesta_edad_invalida(request.data)
+        if error:
+            return error
+        admin = get_object_or_404(Administradores, id=admin_id, user__is_active=True)
+
+        # Datos de la cuenta (tabla auth_user); el correo y la contraseña no se modifican aquí
+        admin.user.first_name = request.data["first_name"]
+        admin.user.last_name = request.data["last_name"]
+        admin.user.save()
+
+        # Datos del perfil: solo se cambian los campos que llegan en la petición
+        aplicar_campos(admin, request.data, ["clave_admin", "telefono", "edad", "ocupacion"])
+        if "rfc" in request.data:
+            admin.rfc = mayusculas(request.data.get("rfc"))
+        admin.update = timezone.now()
+        admin.save()
+        return Response({"message": "Administrador actualizado correctamente", "id": admin.id}, 200)
+
+    # "Eliminar" un administrador = desactivar su usuario: PATCH /admin/?id=2
+    # No se borra el registro; al quedar inactivo deja de aparecer en las listas y ya no puede iniciar sesión
+    @transaction.atomic
+    def patch(self, request, *args, **kwargs):
+        if not es_administrador(request.user):
+            return respuesta_sin_permiso()
+        admin_id = id_de_peticion(request)
+        if admin_id is None:
+            return respuesta_sin_id()
+        admin = get_object_or_404(Administradores, id=admin_id, user__is_active=True)
+        if admin.user_id == request.user.id:
+            return Response({"message": "No puedes desactivar tu propia cuenta"}, 400)
+        admin.user.is_active = False
+        admin.user.save()
+        return Response({"message": "Administrador eliminado correctamente", "id": admin.id}, 200)
+
+    # DELETE /admin/?id=2 hace lo mismo que PATCH: desactiva al administrador
+    def delete(self, request, *args, **kwargs):
+        return self.patch(request, *args, **kwargs)

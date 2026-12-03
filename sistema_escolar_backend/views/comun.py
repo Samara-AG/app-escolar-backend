@@ -37,3 +37,54 @@ def a_fecha(valor):
 
 def mayusculas(valor):
     return valor.upper() if isinstance(valor, str) else valor
+
+
+# ---------------------------------------------------------------
+# Funciones nuevas para editar y eliminar (PUT, PATCH y DELETE)
+# ---------------------------------------------------------------
+
+def a_entero(valor):
+    # Convierte a entero; regresa None si el valor falta o no es un número
+    try:
+        return int(valor)
+    except (TypeError, ValueError):
+        return None
+
+
+def id_de_peticion(request):
+    # El id puede venir en la URL (?id=1) o dentro del cuerpo de la petición
+    valor = request.query_params.get("id") or request.data.get("id")
+    return a_entero(valor)
+
+
+def respuesta_sin_id():
+    return Response({"message": "Falta el id o no es válido"}, 400)
+
+
+def es_administrador(user):
+    return user.groups.filter(name="administrador").exists()
+
+
+def puede_gestionar(user, id_usuario_dueno):
+    # El administrador puede gestionar a cualquiera; los demás solo su propio registro
+    return es_administrador(user) or user.id == id_usuario_dueno
+
+
+def respuesta_sin_permiso():
+    return Response({"message": "No tienes permiso para realizar esta acción"}, 403)
+
+
+def respuesta_edad_invalida(data):
+    # Devuelve un 400 si la edad viene y no es un número; evita un error 500 al guardar
+    edad = data.get("edad")
+    if edad not in (None, "") and a_entero(edad) is None:
+        return Response({"message": "La edad debe ser un número"}, 400)
+    return None
+
+
+def aplicar_campos(objeto, data, campos):
+    # Asigna al objeto solo los campos que llegaron en la petición ("" se guarda como vacío)
+    for campo in campos:
+        if campo in data:
+            valor = data.get(campo)
+            setattr(objeto, campo, None if valor == "" else valor)
