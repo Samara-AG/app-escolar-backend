@@ -1,4 +1,4 @@
-+from django.db.models import *
+from django.db.models import *
 from django.db import transaction
 from sistema_escolar_backend.serializers import UserSerializer
 from sistema_escolar_backend.serializers import *
