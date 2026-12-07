@@ -15,7 +15,9 @@ def respuesta_faltantes(data, campos):
     # Devuelve un 400 con los campos que faltan, o None si todo viene completo
     faltan = campos_faltantes(data, campos)
     if faltan:
-        return Response({"message": "Faltan campos obligatorios: " + ", ".join(faltan)}, 400)
+        return Response(
+            {"message": "Faltan campos obligatorios: " + ", ".join(faltan)}, 400
+        )
     return None
 
 
@@ -42,6 +44,7 @@ def mayusculas(valor):
 # ---------------------------------------------------------------
 # Funciones nuevas para editar y eliminar (PUT, PATCH y DELETE)
 # ---------------------------------------------------------------
+
 
 def a_entero(valor):
     # Convierte a entero; regresa None si el valor falta o no es un número
@@ -88,3 +91,18 @@ def aplicar_campos(objeto, data, campos):
         if campo in data:
             valor = data.get(campo)
             setattr(objeto, campo, None if valor == "" else valor)
+
+
+# ---------------------------------------------------------------
+# Funciones nuevas para las estadísticas (gráficas)
+# ---------------------------------------------------------------
+
+
+def rol_de(user):
+    # Nombre del primer grupo del usuario, o None si no tiene grupo
+    grupo = user.groups.first()
+    return grupo.name if grupo else None
+
+
+def prohibido(mensaje):
+    return Response({"message": mensaje}, 403)
